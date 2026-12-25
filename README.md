@@ -21,7 +21,10 @@ credentials and deciding when to apply stay in the controller using it.
 | `Translate` | NetworkPolicy to rules, and a `Refusal` for what cannot be expressed |
 | `PolicyRules`, `IsolationOf` | Rule sets and which directions a policy isolates |
 | `Neutron` | Baseline, anchor and policy groups, resolver rules, address groups, sweep, optional reuse pool |
+| `ApplyPolicy` | One policy's peers and rules, in the order they have to be written |
+| `PodAddresses`, `PodFinished` | Which addresses a pod adds to a peer set, and until when |
 | `Naming` | Whose groups these are; two controllers in a project never touch each other's |
+| `Naming.ForCluster`, `ClusterTag` | The same for two clusters serving one project |
 | `RefusedMessage`, `NotPreparedMessage` | What to tell the tenant, under `EventReason` |
 
 ### Semantics to keep in mind
