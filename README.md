@@ -8,6 +8,7 @@ Shared parts of controllers that attach pods to OpenStack tenant networks.
 | `l7` | Kubernetes Ingress on Octavia L7 load balancers |
 | `members` | The ready pods of a Service as an Octavia pool's members |
 | `fip` | Finding, binding and giving back floating IPs |
+| `credential` | Refusing a credential of another project or region |
 
 Each holds what does not depend on how a pod reaches its port. Watching objects, finding
 credentials and deciding when to apply stay in the controller using it.
@@ -97,3 +98,8 @@ operations in `fip`.
 - A port takes one floating IP per external network: release what it has before `Attach`.
 - `Attach` takes an address from whatever port it is on. For one a tenant named, that can be
   another load balancer's.
+
+## credential
+
+`Verify` refuses rather than guesses: what the caller asked to have checked and cannot be
+read is a refusal. Pass an empty project or region for what is not expected.
