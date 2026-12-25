@@ -6,6 +6,8 @@ Shared parts of controllers that attach pods to OpenStack tenant networks.
 |---|---|
 | `netpol` | Kubernetes NetworkPolicy on Neutron ports |
 | `l7` | Kubernetes Ingress on Octavia L7 load balancers |
+| `members` | The ready pods of a Service as an Octavia pool's members |
+| `fip` | Finding, binding and giving back floating IPs |
 
 Each holds what does not depend on how a pod reaches its port. Watching objects, finding
 credentials and deciding when to apply stay in the controller using it.
@@ -54,7 +56,8 @@ credentials and deciding when to apply stay in the controller using it.
 | `TuningFromAnnotations` | The upstream `octavia.ingress.kubernetes.io/*` listener annotations |
 | `EnsureBarbicanSecret`, `CleanupBarbicanSecrets` | TLS Secrets as PKCS12 bundles in Barbican |
 
-The load balancer itself, members and the floating IP stay in the controller.
+The load balancer itself stays in the controller. Members are in `members`, floating IP
+operations in `fip`.
 
 ### Semantics to keep in mind
 
@@ -71,3 +74,21 @@ The load balancer itself, members and the floating IP stay in the controller.
   it to that. Policies not named after the Ingress are left alone and end up behind ours.
 - Object names are in production. A changed name recreates the objects of every Ingress, so
   `TestExistingObjectsKeepTheirNames` pins them; changing one is a migration.
+
+## members
+
+- `Build` returns the whole set or an error, never the part that resolved: Octavia's batch
+  update replaces the pool's members.
+- `Resolver` returns the address and the subnet that address is on, in the family asked for.
+  A member on the wrong subnet drops traffic silently, so an empty answer is an error.
+- `Sync` writes only a difference. An unchanged write still puts the load balancer in
+  PENDING_UPDATE, where it refuses every other change.
+
+## fip
+
+- Whose an address is, and whether to `Detach` or `Delete` it, is for the controller to
+  record and decide.
+- `ErrNotFound` means there is none. Any other error means nobody knows, and must not lead to
+  allocating another.
+- `Detach` leaves an address alone once its owner has moved it to another port.
+- A port takes one floating IP per external network: release what it has before `Attach`.
