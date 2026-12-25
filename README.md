@@ -92,3 +92,5 @@ operations in `fip`.
   allocating another.
 - `Detach` leaves an address alone once its owner has moved it to another port.
 - A port takes one floating IP per external network: release what it has before `Attach`.
+- `Attach` takes an address from whatever port it is on. For one a tenant named, that can be
+  another load balancer's.

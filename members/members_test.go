@@ -124,6 +124,7 @@ func TestSyncWritesOnlyADifference(t *testing.T) {
 		writes  int
 	}{
 		"same, another order":       {fakePools{live: live("b", "a")}, want("a", "b"), 0},
+		"same, IPv6 spelled out":    {fakePools{live: live("fd00:0:0::0001")}, want("fd00::1"), 0},
 		"both empty":                {fakePools{}, nil, 0},
 		"one more":                  {fakePools{live: live("a")}, want("a", "b"), 1},
 		"one fewer":                 {fakePools{live: live("a", "b")}, want("a"), 1},
