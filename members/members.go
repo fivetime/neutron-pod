@@ -8,6 +8,7 @@ package members
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/gophercloud/gophercloud/v2/openstack/loadbalancer/v2/pools"
@@ -78,7 +79,7 @@ func Build(ctx context.Context, r Resolver, slices []discoveryv1.EndpointSlice, 
 			if address == "" || subnet == "" {
 				return nil, fmt.Errorf("member %s: no address or no subnet (address %q, subnet %q)", nameOf(ep), address, subnet)
 			}
-			k := key{address, number, subnet}
+			k := keyOf(address, number, subnet)
 			if seen[k] {
 				continue
 			}
@@ -115,13 +116,14 @@ func Same(live []pools.Member, desired []pools.BatchUpdateMemberOpts) bool {
 	}
 	count := make(map[key]int, len(live))
 	for i := range live {
-		count[key{live[i].Address, live[i].ProtocolPort, live[i].SubnetID}]++
+		count[keyOf(live[i].Address, live[i].ProtocolPort, live[i].SubnetID)]++
 	}
 	for i := range desired {
-		k := key{address: desired[i].Address, port: desired[i].ProtocolPort}
+		subnet := ""
 		if desired[i].SubnetID != nil {
-			k.subnet = *desired[i].SubnetID
+			subnet = *desired[i].SubnetID
 		}
+		k := keyOf(desired[i].Address, desired[i].ProtocolPort, subnet)
 		if count[k] == 0 {
 			return false
 		}
@@ -134,6 +136,15 @@ type key struct {
 	address string
 	port    int
 	subnet  string
+}
+
+// keyOf spells the address one way: an IPv6 address has many, and one written back
+// differently would read as a change on every pass.
+func keyOf(address string, port int, subnet string) key {
+	if a, err := netip.ParseAddr(address); err == nil {
+		address = a.String()
+	}
+	return key{address, port, subnet}
 }
 
 // slicePort finds the Service port in a slice by name. The one port of a Service may
