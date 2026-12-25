@@ -9,6 +9,7 @@ Shared parts of controllers that attach pods to OpenStack tenant networks.
 | `members` | The ready pods of a Service as an Octavia pool's members |
 | `fip` | Finding, binding and giving back floating IPs |
 | `credential` | Refusing a credential of another project or region |
+| `probecheck` | One httpGet, tcpSocket or gRPC probe, as the kubelet does it |
 
 Each holds what does not depend on how a pod reaches its port. Watching objects, finding
 credentials and deciding when to apply stay in the controller using it.
@@ -103,3 +104,9 @@ operations in `fip`.
 
 `Verify` refuses rather than guesses: what the caller asked to have checked and cannot be
 read is a refusal. Pass an empty project or region for what is not expected.
+
+## probecheck
+
+Only the check. Getting a binary into the container and rewriting the pod's probes stay in
+the controller. An empty host is the pod's own address, as it is for the kubelet; probing
+127.0.0.1 instead passes an application that listens only there.
