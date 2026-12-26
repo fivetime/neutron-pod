@@ -18,13 +18,13 @@ import (
 func TestTheTenantReadsWhatOnlyTheyCanFix(t *testing.T) {
 	secret := func(crt, key string) error {
 		_, err := EnsureBarbicanSecret(context.Background(), &gophercloud.ServiceClient{}, "x", &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "555555-shop", Name: "shop-tls"},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "team-shop", Name: "shop-tls"},
 			Data:       map[string][]byte{corev1.TLSCertKey: []byte(crt), corev1.TLSPrivateKeyKey: []byte(key)}})
 		return err
 	}
 	encode := func(crt, key string) error {
 		_, err := toPKCS12([]byte(crt), []byte(key))
-		return badTLSSecret("shop-tls", fmt.Errorf("encoding 555555-shop/shop-tls: %w", err), err)
+		return badTLSSecret("shop-tls", fmt.Errorf("encoding team-shop/shop-tls: %w", err), err)
 	}
 	tuning := func(k, v string) error {
 		_, err := TuningFromAnnotations(&networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{k: v}}})

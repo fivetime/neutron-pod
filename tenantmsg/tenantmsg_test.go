@@ -18,13 +18,13 @@ import (
 
 func answer(method, path string, code int, body string) error {
 	return fmt.Errorf("creating x (vip-subnet=8c1f0e5e-0000-4000-8000-000000000001): %w", gophercloud.ErrUnexpectedResponseCode{
-		Method: method, URL: "http://10.32.32.130" + path, Expected: []int{201}, Actual: code, Body: []byte(body),
+		Method: method, URL: "http://192.0.2.10" + path, Expected: []int{201}, Actual: code, Body: []byte(body),
 	})
 }
 
 type unprovisioned struct{}
 
-func (unprovisioned) Error() string { return "no profile kubezoo-tenants/x" }
+func (unprovisioned) Error() string { return "no profile internal-profile/x" }
 func (unprovisioned) TenantMessage() string {
 	return "this tenant is not provisioned for it in this region"
 }
@@ -85,9 +85,9 @@ func TestReason(t *testing.T) {
 			"the load balancer is not ready yet; it will be checked again"},
 		{"load balancer in error", errors.New("loadbalancer 8c1f0e5e-0000-4000-8000-000000000001 has gone into ERROR state"),
 			"the load balancer is in an error state; contact the platform operator"},
-		{"anything else", errors.New("Post http://10.32.32.130/x: connection refused"),
+		{"anything else", errors.New("Post http://192.0.2.10/x: connection refused"),
 			"the platform could not complete it; it will be retried"},
-		{"said at the source", fmt.Errorf("outer 10.32.32.130: %w", With(errors.New("no floatingNetworkID"), "public addresses are not enabled by the platform")),
+		{"said at the source", fmt.Errorf("outer 192.0.2.10: %w", With(errors.New("no floatingNetworkID"), "public addresses are not enabled by the platform")),
 			"public addresses are not enabled by the platform"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,7 +95,7 @@ func TestReason(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("got  %q\nwant %q", got, tc.want)
 			}
-			for _, secret := range []string{"10.32.32.130", "http", "8c1f", "kubezoo-tenants"} {
+			for _, secret := range []string{"192.0.2.10", "http", "8c1f", "internal-profile"} {
 				if strings.Contains(got, secret) {
 					t.Fatalf("%q leaks %q", got, secret)
 				}

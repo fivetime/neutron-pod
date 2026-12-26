@@ -24,7 +24,7 @@ import (
 )
 
 func withTLS(secrets ...string) *networkingv1.Ingress {
-	ing := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Namespace: "555555-shop", Name: "web"}}
+	ing := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Namespace: "team-shop", Name: "web"}}
 	for _, s := range secrets {
 		ing.Spec.TLS = append(ing.Spec.TLS, networkingv1.IngressTLS{Hosts: []string{"h"}, SecretName: s})
 	}
@@ -70,7 +70,7 @@ func TestEnsureTLSKeepsSpecOrder(t *testing.T) {
 	if want := []string{"ref/lb_tls_zeta", "ref/lb_tls_alpha"}; !slices.Equal(refs, want) || len(stored) != 2 {
 		t.Fatalf("refs %q (stored %q), want %q", refs, stored, want)
 	}
-	if want := []string{"555555-shop/zeta", "555555-shop/alpha"}; !slices.Equal(read, want) {
+	if want := []string{"team-shop/zeta", "team-shop/alpha"}; !slices.Equal(read, want) {
 		t.Fatalf("read %q, want %q", read, want)
 	}
 }
