@@ -9,6 +9,7 @@ Shared parts of controllers that attach pods to OpenStack tenant networks.
 | `members` | The ready pods of a Service as an Octavia pool's members |
 | `fip` | Finding, binding and giving back floating IPs |
 | `credential` | Refusing a credential of another project or region |
+| `tenantmsg` | What to tell a tenant when OpenStack refuses |
 | `probecheck` | One httpGet, tcpSocket or gRPC probe, as the kubelet does it |
 
 Each holds what does not depend on how a pod reaches its port. Watching objects, finding
@@ -25,6 +26,7 @@ credentials and deciding when to apply stay in the controller using it.
 | `Neutron` | Baseline, anchor and policy groups, resolver rules, address groups, sweep, optional reuse pool |
 | `ApplyPolicy` | One policy's peers and rules, in the order they have to be written |
 | `PodAddresses`, `PodFinished` | Which addresses a pod adds to a peer set, and until when |
+| `SamePolicyInputs` | Whether a pod update can change any of it |
 | `Naming` | Whose groups these are; two controllers in a project never touch each other's |
 | `Naming.ForCluster`, `ClusterTag` | The same for two clusters serving one project |
 | `RefusedMessage`, `NotPreparedMessage` | What to tell the tenant, under `EventReason` |
@@ -59,7 +61,9 @@ credentials and deciding when to apply stay in the controller using it.
 | `EnsureListener` | The one listener of an Ingress, and removing the protocol it no longer serves |
 | `BuildPolicies`, `SyncPolicies` | Host and path rules as ordered l7policies |
 | `TuningFromAnnotations` | The upstream `octavia.ingress.kubernetes.io/*` listener annotations |
-| `EnsureBarbicanSecret`, `CleanupBarbicanSecrets` | TLS Secrets as PKCS12 bundles in Barbican |
+| `Internal`, `KeepFloatingIP` | The upstream exposure annotations: public only on an explicit `internal: "false"` |
+| `EnsureTLS`, `DeclaresTLS` | Every TLS Secret of an Ingress, in spec order |
+| `EnsureBarbicanSecret`, `CleanupBarbicanSecrets` | One TLS Secret as a PKCS12 bundle in Barbican, and removing a prefix's |
 
 The load balancer itself stays in the controller. Members are in `members`, floating IP
 operations in `fip`.
@@ -104,6 +108,18 @@ operations in `fip`.
 
 `Verify` refuses rather than guesses: what the caller asked to have checked and cannot be
 read is a refusal. Pass an empty project or region for what is not expected.
+
+## tenantmsg
+
+- A refusal goes on the tenant's own object as an Event, under the reasons and sentences
+  Kubernetes itself uses: `LoadBalancerFailed` for a Service or Ingress, `PodNetworkFailed`
+  for a pod. When to call them stays in the controller.
+- `Reason` never returns the error's own text, which names internal endpoints and IDs. Log
+  the error. What `Reason` does not know becomes "it will be retried", so anything only the
+  tenant can correct has to say so itself:
+- The code raising such an error uses `With`, or the error type implements `Worded`. Those
+  words reach the tenant as they are, and the outermost ones win.
+- `QuotaExceeded` is the same sentence for a quota of another service.
 
 ## probecheck
 

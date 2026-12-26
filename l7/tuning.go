@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	networkingv1 "k8s.io/api/networking/v1"
+
+	"github.com/fivetime/neutron-pod/tenantmsg"
 )
 
 // Upstream octavia-ingress-controller listener-tuning annotations, kept verbatim:
@@ -52,12 +54,14 @@ func TuningFromAnnotations(ing *networkingv1.Ingress) (*Tuning, error) {
 				continue
 			}
 			if _, _, err := net.ParseCIDR(cidr); err != nil {
-				return nil, fmt.Errorf("%s: %q is not a CIDR: %w", SourceRangesAnnotation, cidr, err)
+				return nil, tenantmsg.With(fmt.Errorf("%s: %q is not a CIDR: %w", SourceRangesAnnotation, cidr, err),
+					fmt.Sprintf("annotation %s: %q is not a CIDR", SourceRangesAnnotation, cidr))
 			}
 			t.AllowedCIDRs = append(t.AllowedCIDRs, cidr)
 		}
 		if len(t.AllowedCIDRs) == 0 {
-			return nil, fmt.Errorf("%s is set but contains no CIDR", SourceRangesAnnotation)
+			return nil, tenantmsg.With(fmt.Errorf("%s is set but contains no CIDR", SourceRangesAnnotation),
+				fmt.Sprintf("annotation %s is set but contains no CIDR", SourceRangesAnnotation))
 		}
 	}
 	for _, spec := range []struct {
@@ -75,7 +79,8 @@ func TuningFromAnnotations(ing *networkingv1.Ingress) (*Tuning, error) {
 		}
 		v, err := strconv.Atoi(raw)
 		if err != nil || v < 0 {
-			return nil, fmt.Errorf("%s: %q is not a non-negative integer (milliseconds)", spec.key, raw)
+			return nil, tenantmsg.With(fmt.Errorf("%s: %q is not a non-negative integer (milliseconds)", spec.key, raw),
+				fmt.Sprintf("annotation %s: %q is not a non-negative integer (milliseconds)", spec.key, raw))
 		}
 		*spec.dest = &v
 	}

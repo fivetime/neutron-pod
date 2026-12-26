@@ -133,3 +133,28 @@ func TestClusterNamesAreKept(t *testing.T) {
 		t.Errorf("%q and %q overlap", a, b)
 	}
 }
+
+func TestSamePolicyInputs(t *testing.T) {
+	pod := func(change func(*corev1.Pod)) *corev1.Pod {
+		p := &corev1.Pod{}
+		p.Labels = map[string]string{"app": "web"}
+		p.Status.PodIP, p.Status.PodIPs = "10.0.0.1", []corev1.PodIP{{IP: "10.0.0.1"}}
+		change(p)
+		return p
+	}
+	base := pod(func(*corev1.Pod) {})
+	for name, tc := range map[string]struct {
+		change func(*corev1.Pod)
+		same   bool
+	}{
+		"status churn": {func(p *corev1.Pod) { p.Status.Phase = corev1.PodRunning; p.Status.Message = "x" }, true},
+		"annotation":   {func(p *corev1.Pod) { p.Annotations = map[string]string{"a": "b"} }, true},
+		"label":        {func(p *corev1.Pod) { p.Labels["app"] = "db" }, false},
+		"address":      {func(p *corev1.Pod) { p.Status.PodIPs = append(p.Status.PodIPs, corev1.PodIP{IP: "fd00::1"}) }, false},
+		"finished":     {func(p *corev1.Pod) { p.Status.Phase = corev1.PodSucceeded }, false},
+	} {
+		if got := SamePolicyInputs(base, pod(tc.change)); got != tc.same {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

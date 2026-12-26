@@ -13,6 +13,8 @@ import (
 	"github.com/gophercloud/gophercloud/v2/openstack/loadbalancer/v2/pools"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+
+	"github.com/fivetime/neutron-pod/tenantmsg"
 )
 
 // Backend identifies one Ingress backend (Service + port), the unit that maps to
@@ -74,7 +76,8 @@ func ResolveServicePort(svc *corev1.Service, port networkingv1.ServiceBackendPor
 			return sp, nil
 		}
 	}
-	return corev1.ServicePort{}, fmt.Errorf("service %s has no port %q/%d", svc.Name, port.Name, port.Number)
+	return corev1.ServicePort{}, tenantmsg.With(fmt.Errorf("service %s has no port %q/%d", svc.Name, port.Name, port.Number),
+		fmt.Sprintf("Service %s has no port %s", svc.Name, Backend{Port: port}.portKey()))
 }
 
 // EnsureBackendPool reconciles one backend into a pool + HTTP health monitor. Pools

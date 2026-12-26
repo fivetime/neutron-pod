@@ -25,7 +25,7 @@ func TestNamingKeepsControllersApart(t *testing.T) {
 
 func TestMessagesNameBothHalvesAndLeakNoEndpoint(t *testing.T) {
 	for err, want := range map[error]string{
-		errors.New("Expected HTTP response code ... OverQuota ..."): "quota is exhausted",
+		errors.New("Expected HTTP response code ... OverQuota ..."): "exceeded quota",
 		errors.New("dial http://192.0.2.10/ refused"):               "retried",
 	} {
 		got := NotPreparedMessage(err, "")

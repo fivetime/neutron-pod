@@ -15,6 +15,8 @@ import (
 	"github.com/gophercloud/gophercloud/v2/openstack/keymanager/v1/secrets"
 	corev1 "k8s.io/api/core/v1"
 	pkcs12 "software.sslmate.com/src/go-pkcs12"
+
+	"github.com/fivetime/neutron-pod/tenantmsg"
 )
 
 // EnsureBarbicanSecret mirrors a K8s TLS Secret into Barbican as a PKCS12
@@ -33,11 +35,13 @@ import (
 // expects from a Barbican secret payload.
 func EnsureBarbicanSecret(ctx context.Context, km *gophercloud.ServiceClient, name string, tlsSecret *corev1.Secret) (string, error) {
 	if km == nil {
-		return "", fmt.Errorf("this deployment has no key-manager (Barbican) endpoint; TERMINATED_HTTPS Ingress needs one")
+		return "", tenantmsg.With(fmt.Errorf("this deployment has no key-manager (Barbican) endpoint; TERMINATED_HTTPS Ingress needs one"),
+			"HTTPS is not enabled by the platform")
 	}
 	crt, key := tlsSecret.Data[corev1.TLSCertKey], tlsSecret.Data[corev1.TLSPrivateKeyKey]
 	if len(crt) == 0 || len(key) == 0 {
-		return "", fmt.Errorf("TLS Secret %s/%s misses %s or %s", tlsSecret.Namespace, tlsSecret.Name, corev1.TLSCertKey, corev1.TLSPrivateKeyKey)
+		return "", tenantmsg.With(fmt.Errorf("TLS Secret %s/%s misses %s or %s", tlsSecret.Namespace, tlsSecret.Name, corev1.TLSCertKey, corev1.TLSPrivateKeyKey),
+			fmt.Sprintf("TLS Secret %s has no %s or no %s", tlsSecret.Name, corev1.TLSCertKey, corev1.TLSPrivateKeyKey))
 	}
 
 	sum := sha256.Sum256(append(append([]byte{}, crt...), key...))
@@ -58,7 +62,7 @@ func EnsureBarbicanSecret(ctx context.Context, km *gophercloud.ServiceClient, na
 
 	pfx, err := toPKCS12(crt, key)
 	if err != nil {
-		return "", fmt.Errorf("encoding TLS Secret %s/%s as PKCS12: %w", tlsSecret.Namespace, tlsSecret.Name, err)
+		return "", badTLSSecret(tlsSecret.Name, fmt.Errorf("encoding TLS Secret %s/%s as PKCS12: %w", tlsSecret.Namespace, tlsSecret.Name, err), err)
 	}
 	created, err := secrets.Create(ctx, km, secrets.CreateOpts{
 		Name:                   full,
@@ -150,4 +154,10 @@ func parsePrivateKey(der []byte) (any, error) {
 		return k, nil
 	}
 	return nil, fmt.Errorf("tls.key is not PKCS8/PKCS1/EC")
+}
+
+// badTLSSecret tells the tenant what is wrong with the Secret, which only they can
+// correct. why comes from parsing it here: it describes the PEM and names nothing of ours.
+func badTLSSecret(name string, err, why error) error {
+	return tenantmsg.With(err, fmt.Sprintf("TLS Secret %s cannot be used: %v", name, why))
 }

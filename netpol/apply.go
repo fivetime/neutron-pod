@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
+	"slices"
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
@@ -73,6 +75,14 @@ func PodAddresses(pod *corev1.Pod) []string {
 // would inherit what this one was allowed.
 func PodFinished(pod *corev1.Pod) bool {
 	return pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed
+}
+
+// SamePolicyInputs reports whether a pod changed in nothing a policy looks at: labels
+// decide which policies select it, its addresses and whether it has finished decide what
+// a peer set holds. Status otherwise churns constantly and means nothing here.
+func SamePolicyInputs(a, b *corev1.Pod) bool {
+	return maps.Equal(a.Labels, b.Labels) && slices.Equal(PodAddresses(a), PodAddresses(b)) &&
+		PodFinished(a) == PodFinished(b)
 }
 
 // ClusterTag is a cluster id as eight hex characters, for names that are matched by

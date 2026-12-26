@@ -1,6 +1,6 @@
 package netpol
 
-import "strings"
+import "github.com/fivetime/neutron-pod/tenantmsg"
 
 // EventReason is the reason on every Warning this package's messages go out under.
 const EventReason = "NotEnforced"
@@ -22,15 +22,16 @@ func RefusedMessage(refused []Refusal) string {
 // the policy asks. "Pods are waiting" alone would let the tenant believe otherwise.
 //
 // ⚠️ Not the raw error, which carries internal endpoints: a tenant reads Events.
-// detail, if not empty, is a sentence the caller vouches is safe to show.
+// detail, if not empty, is a sentence the caller vouches is safe to show; without it
+// tenantmsg.Reason words the error.
 func NotPreparedMessage(err error, detail string) string {
 	message := "this NetworkPolicy has not taken effect yet: new pods it selects wait " +
 		"for it, and pods already running keep their current access until it does"
 	switch {
 	case detail != "":
 		return message + "; " + detail
-	case err != nil && strings.Contains(err.Error(), "OverQuota"):
-		return message + "; the project's security group quota is exhausted, ask the platform to raise it"
+	case err != nil:
+		return message + "; " + tenantmsg.Reason(err)
 	}
 	return message + "; it will be retried"
 }
