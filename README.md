@@ -5,9 +5,6 @@ Shared parts of controllers that attach pods to OpenStack tenant networks.
 | Package | |
 |---|---|
 | `netpol` | Kubernetes NetworkPolicy on Neutron ports |
-| `l7` | Kubernetes Ingress on Octavia L7 load balancers |
-| `members` | The ready pods of a Service as an Octavia pool's members |
-| `fip` | Finding, binding and giving back floating IPs |
 | `credential` | Refusing a credential of another project or region |
 | `tenantmsg` | What to tell a tenant when OpenStack refuses |
 | `probecheck` | One httpGet, tcpSocket or gRPC probe, as the kubelet does it |
@@ -48,61 +45,6 @@ credentials and deciding when to apply stay in the controller using it.
   one is a migration.
 - The anchor's resolver rules are on every port of a tenant, and reconciled for every
   tenant on a timer. An unchanged answer writes nothing, and writes take a `Churn` token.
-
-## l7
-
-### What is here
-
-| | |
-|---|---|
-| `Octavia` | The load balancer calls this package makes. The controller implements it, so how it waits for a load balancer to settle stays its own |
-| `CollectBackends`, `ResolveServicePort`, `PoolName` | Ingress backends and the pools they map to |
-| `EnsureBackendPool`, `GCStalePools` | Pools with their HTTP health monitors, and removing the ones no backend references |
-| `EnsureListener` | The one listener of an Ingress, and removing the protocol it no longer serves |
-| `BuildPolicies`, `SyncPolicies` | Host and path rules as ordered l7policies |
-| `TuningFromAnnotations` | The upstream `octavia.ingress.kubernetes.io/*` listener annotations |
-| `Internal`, `KeepFloatingIP` | The upstream exposure annotations: public only on an explicit `internal: "false"` |
-| `EnsureTLS`, `DeclaresTLS` | Every TLS Secret of an Ingress, in spec order |
-| `EnsureBarbicanSecret`, `CleanupBarbicanSecrets` | One TLS Secret as a PKCS12 bundle in Barbican, and removing a prefix's |
-
-The load balancer itself stays in the controller. Members are in `members`, floating IP
-operations in `fip`.
-
-### Semantics to keep in mind
-
-- Order within a reconcile: pools, `EnsureListener`, members, `SyncPolicies`, `GCStalePools`.
-  Member changes flip a load balancer to PENDING_UPDATE, and a listener whose TLS ref needs
-  repair cannot wait behind them.
-- Clean up Barbican only after `EnsureListener` holds the new refs. Secrets are immutable and
-  named by content, so rotation creates a new one and re-points the listener first.
-- A policy with no rules matches nothing. `SyncPolicies` treats a live one as drift and rebuilds it.
-- `SyncPolicies` replaces the whole set on any difference, new set in front before the old one
-  goes, so a rule change does not stop the listener serving. Each write waits for the load
-  balancer to settle, about 8 seconds on incus, so the change itself takes that long per object.
-  An unchanged Ingress writes nothing, and `TestSyncPoliciesWritesNothingWhenConverged` holds
-  it to that. Policies not named after the Ingress are left alone and end up behind ours.
-- Object names are in production. A changed name recreates the objects of every Ingress, so
-  `TestExistingObjectsKeepTheirNames` pins them; changing one is a migration.
-
-## members
-
-- `Build` returns the whole set or an error, never the part that resolved: Octavia's batch
-  update replaces the pool's members.
-- `Resolver` returns the address and the subnet that address is on, in the family asked for.
-  A member on the wrong subnet drops traffic silently, so an empty answer is an error.
-- `Sync` writes only a difference. An unchanged write still puts the load balancer in
-  PENDING_UPDATE, where it refuses every other change.
-
-## fip
-
-- Whose an address is, and whether to `Detach` or `Delete` it, is for the controller to
-  record and decide.
-- `ErrNotFound` means there is none. Any other error means nobody knows, and must not lead to
-  allocating another.
-- `Detach` leaves an address alone once its owner has moved it to another port.
-- A port takes one floating IP per external network: release what it has before `Attach`.
-- `Attach` takes an address from whatever port it is on. For one a tenant named, that can be
-  another load balancer's.
 
 ## credential
 
