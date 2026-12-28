@@ -806,6 +806,8 @@ func (n Naming) policyOf(description string) string {
 func (n *Neutron) Sweep(ctx context.Context, live func(ref string) (bool, error), collectable func(string) bool) (removed int, err error) {
 	// Listed before the groups: a peer set is made ahead of the rule that names it,
 	// so one that is new by the time the groups are read must not be seen here.
+	// One that was already there, unused, and is being taken up by a new policy just
+	// now can still go: writing the rule then fails, and the retry makes it again.
 	var peers []addressgroups.AddressGroup
 	err = addressgroups.List(n.Client, addressgroups.ListOpts{}).EachPage(ctx,
 		func(_ context.Context, page pagination.Page) (bool, error) {
