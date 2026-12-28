@@ -792,13 +792,33 @@ func (n Naming) policyOf(description string) string {
 // everybody. Doing it on a slow timer, in a batch, spends that once for
 // whatever has accumulated instead of once per policy a tenant edits.
 //
-// live is the set of policy references ("namespace/name") that still exist.
+// live says whether a policy ("namespace/name") exists now. It is asked once after
+// the groups are listed and again right before each group is taken: a policy made
+// meanwhile has a group and no port yet, which looks the same as a group nothing
+// needs. So it has to answer from the present, not from a list made earlier. An
+// error counts as existing, and comes back once the rest of the sweep is done.
+//
 // A group is removed only when collectable says its namespace is the caller's to
 // collect and the policy is gone: a group whose policy exists but whose pods have
 // all left is kept, because the pods will come back and rebuilding it costs more
 // than leaving it. Which namespaces are collectable is the caller's decision: the
 // ones it serves, usually also ones it has confirmed deleted.
-func (n *Neutron) Sweep(ctx context.Context, live map[string]bool, collectable func(string) bool) (removed int, err error) {
+func (n *Neutron) Sweep(ctx context.Context, live func(ref string) (bool, error), collectable func(string) bool) (removed int, err error) {
+	// Listed before the groups: a peer set is made ahead of the rule that names it,
+	// so one that is new by the time the groups are read must not be seen here.
+	var peers []addressgroups.AddressGroup
+	err = addressgroups.List(n.Client, addressgroups.ListOpts{}).EachPage(ctx,
+		func(_ context.Context, page pagination.Page) (bool, error) {
+			got, err := addressgroups.ExtractGroups(page)
+			if err != nil {
+				return false, err
+			}
+			peers = append(peers, got...)
+			return true, nil
+		})
+	if err != nil {
+		return 0, fmt.Errorf("listing address groups: %w", err)
+	}
 	var all []groups.SecGroup
 	err = groups.List(n.Client, groups.ListOpts{}).EachPage(ctx,
 		func(_ context.Context, page pagination.Page) (bool, error) {
@@ -813,11 +833,16 @@ func (n *Neutron) Sweep(ctx context.Context, live map[string]bool, collectable f
 		return 0, fmt.Errorf("listing security groups: %w", err)
 	}
 
-	// ⚠️ Decide what goes before working out what is still referenced. A peer
-	// set pointed at only by a group that is about to be deleted is not
-	// referenced by anything, and computing that from the list as read leaves
-	// it behind for a whole sweep interval -- correct in the end, and a
-	// needlessly long end.
+	var unsure []error
+	exists := func(ref string) bool {
+		alive, err := live(ref)
+		if err != nil {
+			unsure = append(unsure, fmt.Errorf("asking whether policy %s exists: %w", ref, err))
+			return true
+		}
+		return alive
+	}
+
 	doomed := map[string]struct{}{}
 	for _, g := range all {
 		if !strings.HasPrefix(g.Name, n.Naming.policyPrefix()) {
@@ -830,28 +855,10 @@ func (n *Neutron) Sweep(ctx context.Context, live map[string]bool, collectable f
 			continue
 		}
 		namespace, _, ok := strings.Cut(ref, "/")
-		if !ok || !collectable(namespace) || live[ref] {
+		if !ok || !collectable(namespace) || exists(ref) {
 			continue
 		}
 		doomed[g.ID] = struct{}{}
-	}
-
-	// Which peer sets the survivors still point at -- including groups
-	// belonging to namespaces this process does not serve, whose rules are
-	// just as real.
-	referenced := map[string]struct{}{}
-	for _, g := range all {
-		if !strings.HasPrefix(g.Name, n.Naming.policyPrefix()) {
-			continue
-		}
-		if _, going := doomed[g.ID]; going {
-			continue
-		}
-		for _, r := range g.Rules {
-			if r.RemoteAddressGroupID != "" {
-				referenced[r.RemoteAddressGroupID] = struct{}{}
-			}
-		}
 	}
 
 	// Released, not deleted: deleting a security group makes northd
@@ -869,10 +876,17 @@ func (n *Neutron) Sweep(ctx context.Context, live map[string]bool, collectable f
 		}
 		if !n.Pool {
 			// Deleting is the right call below OVN 25.09: one recompute,
-			// against one per rule for a release.
+			// against one per rule for a release. Paced first and asked
+			// after, because the wait can be long.
 			if err := n.churn(ctx); err != nil {
 				return removed, err
 			}
+		}
+		if exists(n.Naming.policyOf(g.Description)) {
+			delete(doomed, g.ID)
+			continue
+		}
+		if !n.Pool {
 			if err := groups.Delete(ctx, n.Client, g.ID).ExtractErr(); err != nil {
 				if isConflict(err) || isGone(err) {
 					// Still on a port somewhere: a pod this process has
@@ -900,21 +914,29 @@ func (n *Neutron) Sweep(ctx context.Context, live map[string]bool, collectable f
 		}
 	}
 
-	// Peer sets are named by prefix and referenced by id, so an unreferenced
-	// one is unreferenced for everybody.
-	var peers []addressgroups.AddressGroup
-	err = addressgroups.List(n.Client, addressgroups.ListOpts{}).EachPage(ctx,
-		func(_ context.Context, page pagination.Page) (bool, error) {
-			got, err := addressgroups.ExtractGroups(page)
-			if err != nil {
-				return false, err
+	// ⚠️ Worked out after the groups are dealt with, not before: a group spared at
+	// the last moment still needs its peer sets, and one pointed at only by a group
+	// that went is not referenced by anything. Peer sets are referenced by id, so
+	// an unreferenced one is unreferenced for everybody.
+	//
+	// Which peer sets the survivors still point at -- including groups
+	// belonging to namespaces this process does not serve, whose rules are
+	// just as real.
+	referenced := map[string]struct{}{}
+	for _, g := range all {
+		if !strings.HasPrefix(g.Name, n.Naming.policyPrefix()) {
+			continue
+		}
+		if _, going := doomed[g.ID]; going {
+			continue
+		}
+		for _, r := range g.Rules {
+			if r.RemoteAddressGroupID != "" {
+				referenced[r.RemoteAddressGroupID] = struct{}{}
 			}
-			peers = append(peers, got...)
-			return true, nil
-		})
-	if err != nil {
-		return removed, fmt.Errorf("listing address groups: %w", err)
+		}
 	}
+
 	for _, p := range peers {
 		if !strings.HasPrefix(p.Name, n.Naming.peerPrefix()) {
 			continue
@@ -930,7 +952,7 @@ func (n *Neutron) Sweep(ctx context.Context, live map[string]bool, collectable f
 		}
 		removed++
 	}
-	return removed, nil
+	return removed, errors.Join(unsure...)
 }
 
 // EnsureAddressGroup makes sure a peer set exists under a stable name.

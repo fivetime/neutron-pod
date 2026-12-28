@@ -27,6 +27,10 @@ type fakeNeutron struct {
 	// and the conditional update: the named group's revision moves once,
 	// the first time a PUT reaches it.
 	bumpBeforePut map[string]bool
+	// peers are the address groups there are, and remote which of them a
+	// security group's rule names.
+	peers  map[string]string // id -> name
+	remote map[string]string // security group id -> address group id
 
 	creates, deletes, puts, ruleDeletes int
 }
@@ -38,7 +42,8 @@ type fakeGroup struct {
 }
 
 func newFakeNeutron() *fakeNeutron {
-	return &fakeNeutron{groups: map[string]*fakeGroup{}, rules: map[string]string{}, bumpBeforePut: map[string]bool{}}
+	return &fakeNeutron{groups: map[string]*fakeGroup{}, rules: map[string]string{}, bumpBeforePut: map[string]bool{},
+		peers: map[string]string{}, remote: map[string]string{}}
 }
 
 func (f *fakeNeutron) add(name, desc string, nrules, ports int) *fakeGroup {
@@ -53,7 +58,11 @@ func (f *fakeNeutron) add(name, desc string, nrules, ports int) *fakeGroup {
 }
 
 func (f *fakeNeutron) view(g *fakeGroup) map[string]any {
-	return map[string]any{"id": g.ID, "name": g.Name, "description": g.Description, "revision_number": g.Revision, "security_group_rules": []any{}}
+	rules := []any{}
+	if peer := f.remote[g.ID]; peer != "" {
+		rules = append(rules, map[string]any{"id": "remote-" + g.ID, "security_group_id": g.ID, "direction": "ingress", "ethertype": "IPv4", "remote_address_group_id": peer})
+	}
+	return map[string]any{"id": g.ID, "name": g.Name, "description": g.Description, "revision_number": g.Revision, "security_group_rules": rules}
 }
 
 func (f *fakeNeutron) mount(mux *http.ServeMux) {
@@ -166,7 +175,21 @@ func (f *fakeNeutron) mount(mux *http.ServeMux) {
 		enc(w, 200, map[string]any{"ports": out})
 	})
 	mux.HandleFunc("/address-groups", func(w http.ResponseWriter, r *http.Request) {
-		enc(w, 200, map[string]any{"address_groups": []any{}})
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		out := []any{}
+		for id, name := range f.peers {
+			out = append(out, map[string]any{"id": id, "name": name})
+		}
+		enc(w, 200, map[string]any{"address_groups": out})
+	})
+	mux.HandleFunc("/address-groups/", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if r.Method == http.MethodDelete {
+			delete(f.peers, strings.TrimPrefix(r.URL.Path, "/address-groups/"))
+		}
+		w.WriteHeader(204)
 	})
 }
 
@@ -261,7 +284,7 @@ func TestReleaseWaitsForPorts(t *testing.T) {
 	f, n := poolFixture(t)
 	g := f.add("tst-policy-dead", "test: what NetworkPolicy ns/gone allows", 3, 1)
 
-	if _, err := n.Sweep(context.Background(), map[string]bool{}, func(string) bool { return true }); err != nil {
+	if _, err := n.Sweep(context.Background(), noPolicies, func(string) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	if f.ruleDeletes != 0 {
@@ -279,7 +302,7 @@ func TestReleaseEmptiesThenRenames(t *testing.T) {
 	f, n := poolFixture(t)
 	g := f.add("tst-policy-dead", "test: what NetworkPolicy ns/gone allows", 3, 0)
 
-	removed, err := n.Sweep(context.Background(), map[string]bool{}, func(string) bool { return true })
+	removed, err := n.Sweep(context.Background(), noPolicies, func(string) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +330,7 @@ func TestPoolCapTrims(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		f.add(fmt.Sprintf("%s%04d", testNaming.freePrefix(), i), testNaming.freeDescription(), 0, 0)
 	}
-	if _, err := n.Sweep(context.Background(), map[string]bool{}, func(string) bool { return true }); err != nil {
+	if _, err := n.Sweep(context.Background(), noPolicies, func(string) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	if f.deletes != 2 {
@@ -335,7 +358,7 @@ func TestPoolOffDeletesAsBefore(t *testing.T) {
 	f.add("tst-policy-dead", "test: what NetworkPolicy ns/gone allows", 3, 0)
 	free := f.add(testNaming.freePrefix()+"aaaa", testNaming.freeDescription(), 0, 0)
 
-	if _, err := n.Sweep(context.Background(), map[string]bool{}, func(string) bool { return true }); err != nil {
+	if _, err := n.Sweep(context.Background(), noPolicies, func(string) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	if f.deletes != 1 || f.ruleDeletes != 0 {
