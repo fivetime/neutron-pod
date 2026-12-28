@@ -4,6 +4,8 @@ go 1.26.0
 
 toolchain go1.26.10
 
+retract v0.6.0 // Tagged before its change was merged: same code as before it.
+
 require (
 	github.com/gophercloud/gophercloud/v2 v2.13.0
 	golang.org/x/time v0.15.0
