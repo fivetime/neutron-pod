@@ -280,3 +280,38 @@ func TestReleaseLeavesAnAddressOnAnotherFixedAddress(t *testing.T) {
 		t.Errorf("%v, %+v", err, n.fips)
 	}
 }
+
+// Naming the address that was allocated here makes it the tenant's: it has put the
+// address somewhere, a DNS record say, and must find it again after it stops asking.
+func TestNamingTheAllocatedAddressMakesItTheTenants(t *testing.T) {
+	n, c := fixture(t)
+	n.reach = []string{"ext"}
+	b := bound(c, "ext")
+	address, err := b.Ensure(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Named = address
+	if got, err := b.Ensure(ctx); err != nil || got != address {
+		t.Fatalf("naming it: %q, %v", got, err)
+	}
+	b.Named = ""
+	if err := b.Release(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.fips) != 1 || n.fips[0].PortID != nil || n.fips[0].Description != KeptName(b.Owner) {
+		t.Errorf("after the tenant stopped asking: %+v", n.fips)
+	}
+}
+
+// An address marked as kept is not deleted on release, even if Keep has been turned
+// off since and no Ensure got to write that down: keeping one too many costs quota,
+// deleting one too many cannot be undone.
+func TestReleaseNeverDeletesAnAddressMarkedAsKept(t *testing.T) {
+	n, c := fixture(t, &address{ID: "1", Address: "192.0.2.1", Description: "app_c1_ns_web_keep", PortID: on("p1")})
+	b := bound(c)
+	b.Recorded = own
+	if err := b.Release(ctx); err != nil || len(n.fips) != 1 || n.fips[0].PortID != nil {
+		t.Errorf("%v, %+v", err, n.fips)
+	}
+}

@@ -148,8 +148,17 @@ func (b *Binding) useNamed(ctx context.Context) (string, error) {
 	if errors.Is(err, ErrNotFound) {
 		return "", tenantmsg.With(fmt.Errorf("floating IP %s: %w", b.Named, err), b.Words.NoSuchAddress)
 	}
-	if err != nil || b.here(f) {
+	if err != nil {
 		return b.Named, err
+	}
+	if b.here(f) {
+		// Bound here already. If it was allocated here, naming it makes it the
+		// tenant's from now on: marked as kept, it is unbound and never deleted.
+		if f.Description == b.Owner {
+			kept := Binding{Client: b.Client, Owner: b.Owner, Keep: true}
+			return b.Named, kept.remark(ctx, f)
+		}
+		return b.Named, nil
 	}
 	if b.NoTake && f.PortID != "" {
 		return "", tenantmsg.With(fmt.Errorf("floating IP %s is bound to port %s", b.Named, f.PortID), word(b.Words.InUse, b.Named))
@@ -275,6 +284,12 @@ func (b *Binding) release(ctx context.Context, except string) error {
 				// In use here, or moved elsewhere by the tenant.
 			case f.PortID == "" && description != b.Owner:
 				// Kept already.
+			case description != b.Owner:
+				// Marked as kept and still bound here: unbound, never deleted, even
+				// if Keep was turned off and no Ensure has written that down since.
+				if err := DetachFrom(ctx, b.Client, f.ID, b.Port, b.FixedIP); err != nil {
+					return err
+				}
 			case b.Keep, f.FloatingIP == b.Named: // naming it makes it the tenant's
 				kept := Binding{Client: b.Client, Owner: b.Owner, Keep: true}
 				if err := kept.remark(ctx, f); err != nil {
