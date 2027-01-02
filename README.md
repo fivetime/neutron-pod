@@ -22,6 +22,8 @@ credentials and deciding when to apply stay in the controller using it.
 | `PolicyRules`, `IsolationOf` | Rule sets and which directions a policy isolates |
 | `Neutron` | Baseline, anchor and policy groups, resolver rules, address groups, sweep, optional reuse pool |
 | `ApplyPolicy` | One policy's peers and rules, in the order they have to be written |
+| `ServiceRules` | The Service addresses a policy's egress rules allow by allowing every backend; add them before `ApplyPolicy` |
+| `SameServiceInputs`, `SameBackendInputs` | Whether a Service or EndpointSlice update can change that |
 | `PodAddresses`, `PodFinished` | Which addresses a pod adds to a peer set, and until when |
 | `SamePolicyInputs` | Whether a pod update can change any of it |
 | `Naming` | Whose groups these are; two controllers in a project never touch each other's |
@@ -36,6 +38,8 @@ credentials and deciding when to apply stay in the controller using it.
   rewrites its destination, and the packets after it by the address they are rewritten to.
   So egress through a load balancer has to allow both. Allowing only the VIP connects and
   then hangs waiting for a response; allowing only the backend pods times out on connect.
+  `ServiceRules` adds the VIP for a Service all of whose backends a policy allows. One it
+  allows in part stays denied and is refused by name: the first packet goes to any backend.
   An Octavia L7 provider's backends are its workers, which the tenant cannot see: allow the
   VIP subnet on the listener port.
 - Creating or deleting a security group makes ovn-northd recompute. Pace it with
